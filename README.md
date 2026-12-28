@@ -30,7 +30,7 @@ A figura não serve para medir espessuras nem profundidades. Os cortes em profun
 
 ## Uso
 
-Abrir `modelo_plumbing_system.html` em um navegador com WebGL. A biblioteca three.js é carregada de CDN, por isso é preciso ter internet. O arquivo tem cerca de 41 MB.
+Abrir `modelo_plumbing_system.html` em um navegador com WebGL. A biblioteca three.js 0.169.0 (MIT) vem junto da página, na pasta `vendor/three/` (arquivos baixados de cdn.jsdelivr.net e conferidos pelo hash que o CDN publica; mantenha a pasta ao lado do HTML). A página não faz requisição externa para funcionar. O arquivo tem cerca de 41 MB.
 
 ## Estrutura
 
