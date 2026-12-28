@@ -30,6 +30,14 @@
 .g[class*="c-"] button.on { background:var(--c); color:#04121f; font-weight:600; }
 .g.c-link button { border-style:dashed; }
 .g[class*="c-"] input[type=range] { height:28px; }
+/* tema claro (body.claro) das paginas three.js: a cena 3D ja e clara nos dois temas; muda barra, legenda e avisos */
+body.claro { --bg:#F4F6FA; --painel:#FFFFFF; --txt:#071729; --ac:#0a7fa3; --cinza:#4a5a6c; }
+body.claro .c-camadas { --c:#0a7fa3; } body.claro .c-fundo { --c:#6a56d6; } body.claro .c-camera { --c:#4a6d8f; }
+body.claro .c-corte { --c:#c2336f; } body.claro .c-tempo { --c:#b36b00; } body.claro .c-analise { --c:#3a4a5c; } body.claro .c-link { --c:#5b6b7c; }
+body.claro .g[class*="c-"] > span:first-child { color:#4a5a6c; }
+body.claro .g[class*="c-"] button.on { color:#FFFFFF; }
+body.claro #legenda, body.claro #avisocorte, body.claro #quadro { background:rgba(255,255,255,.94); color:#071729; box-shadow:0 2px 10px rgba(0,0,0,.15); }
+body.claro #aviso, body.claro #avisocorte, body.claro #quadro small { color:#3a4a5c; border-color:#c8d0dc; }
 
  #cena { position:relative; background:radial-gradient(ellipse at 50% 35%, #f6f8fb 0%, #cfd8e3 100%); }
  canvas { display:block; touch-action:none; }
@@ -49,6 +57,7 @@
  <div class="g c-tempo" id="estados"><span>Passo</span><button data-e="mapa">1 · Mapa</button><button data-e="baixo">2 · Baixo-Ti (1º)</button><button data-e="corta">3 · Alto-Ti corta</button></div>
  <div class="g c-camadas" id="camadas"><span>Grupo</span><button data-c="alto">Alto-Ti</button><button data-c="baixo">Baixo-Ti</button><span style="margin-left:8px">Nível</span><button data-c="mapeado">Mapeado</button><button data-c="inferido">Inferido</button><button data-c="hipotese">Hipótese</button><button data-c="relevo">Relevo</button><button data-c="faces">Rochas</button><button data-c="contatos" title="Liga ou desliga os anéis magenta de contato">Anéis</button></div>
  <div class="g c-fundo" id="topos"><span>Fundo</span><button data-t="superficie" class="on">Geologia</button><button data-t="satelite">Satélite</button></div>
+ <div class="g c-fundo" id="tema"><span>Tema</span><button id="t-esc" class="on">Escuro</button><button id="t-cla">Claro</button></div>
  <div class="g c-corte" id="cortes"><span>Corte</span><button data-k="off" class="on">Sem corte</button><button data-k="centros">Pelos dois centros</button><button data-k="ns">Norte–Sul</button><button data-k="lo">Leste–Oeste</button><input id="pos" type="range" min="2" max="98" value="50" aria-label="Posição do corte" disabled><button id="inverter" disabled>Inverter lado</button></div>
  <div class="g c-link" id="outras"><span>Outras páginas</span><button id="sec2d" title="Abre a Seção 2D livre: você traça até duas seções sobre o mapa">Seção 2D ↗</button><button id="evol" title="Animação da colocação das intrusivas (hipótese de trabalho)">Modelo Evolutivo ↗</button></div>
  <div class="g c-camadas" id="lats"><span>Laterais</span><button id="proj" class="on">Corpos nas laterais</button></div>
@@ -436,6 +445,8 @@ new GLTFLoader().parse(bin.buffer, '', g => {
 document.querySelectorAll('#estados button').forEach(b => b.onclick = () => estado(b.dataset.e));
 document.querySelectorAll('#camadas button').forEach(b => b.onclick = () => { visivel[b.dataset.c] = !visivel[b.dataset.c]; aplicar(); });
 document.querySelectorAll('#vistas button[data-v]').forEach(b => b.onclick = () => vista(b.dataset.v));
+document.getElementById('t-esc').onclick = () => { document.body.classList.remove('claro'); document.getElementById('t-esc').classList.add('on'); document.getElementById('t-cla').classList.remove('on'); };
+document.getElementById('t-cla').onclick = () => { document.body.classList.add('claro'); document.getElementById('t-cla').classList.add('on'); document.getElementById('t-esc').classList.remove('on'); };
 document.querySelectorAll('#topos button').forEach(b => b.onclick = () => { mRelevo.map = b.dataset.t === 'satelite' ? tSat : tSup; relevoU.base.value = b.dataset.t === 'satelite' ? tBaseSat : tBaseGeo; mRelevo.needsUpdate = true; document.querySelectorAll('#topos button').forEach(x => x.classList.toggle('on', x === b)); precisa = true; });
 const bg = document.getElementById('girar'); bg.onclick = () => { ctr.autoRotate = !ctr.autoRotate; bg.classList.toggle('on', ctr.autoRotate); precisa = true; };
 const bl = document.getElementById('bleg'), lg = document.getElementById('legenda'); const verLeg = v => { lg.style.display = v ? '' : 'none'; bl.classList.toggle('on', v); }; bl.onclick = () => verLeg(lg.style.display === 'none'); if (innerWidth < 900) verLeg(false);
