@@ -11,6 +11,7 @@ Bloco 3D interativo do sistema intrusivo de Taió (SC), com dois grupos de magma
 - Topo com a cobertura geológica ou com imagem de satélite.
 - Vistas oblíqua, lado oposto, perfil e planta; rotação opcional.
 - Português e inglês, retorno ao hub, referências e termos de uso.
+- Página à parte, `modelo_colocacao.html`: figura esquemática em quatro blocos (pacote e câmaras, Baixo-Ti, Alto-Ti cortando o Baixo-Ti, erosão), com a abertura do Atlântico Sul resumida nos últimos ~200 Ma. Baixável em PNG, SVG e PDF (PT e EN).
 
 ## O que é dado e o que é esquema
 
