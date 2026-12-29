@@ -66,7 +66,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 // ------------------------------------------------------------------ constantes do bloco (esquemático, sem escala)
 const L = 30, ZD = 8, YMIN = -14.5, YMAX = 1.3, XR = 19, M2U = 1 / 880;           // x: oeste→leste; y: cima; zm: profundidade para dentro da tela
 const HV = YMAX - YMIN;
-const DURACAO = 1500, FINO = 26, GROSSO = 6, NEST = 5, PPU = 26, SEA = -1.35;            // SEA: nível do mar (os continentes ficam acima dele)
+const DURACAO = 1500, FINO = 40, GROSSO = 40, NEST = 5, PPU = 40, SEA = -1.35;            // SEA: nível do mar (os continentes ficam acima dele)
 const XS = (x) => 1.0 + 1.15 * x, YS = (d) => -d * M2U;
 const CONT = [0, 380, 1300, 2150, 3100, 4700, 6700].map((m) => m * M2U);        // base das camadas, como no Plumbing System
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -156,13 +156,12 @@ function pluma(S, x, y, z) {
 
 const contatos = (x, z) => { const C = [0]; for (let i = 1; i <= 6; i++) C.push(CONT[i] + 0.06 * Math.sin(0.55 * x + 0.9 * i + 0.32 * z) + 0.035 * Math.sin(1.3 * x + 1.86 * i + 0.5 * z)); return C; };
 // material no ponto: null = ar
-function mat(S, x, y, z, K) {
+const filtrar = (x) => ATIV.filter((e) => x >= e.o.bb[0] - 0.02 && x <= e.o.bb[1] + 0.02);   // corpos que cruzam esta coluna
+function dqCol(x) { let g = 0; for (let i = 0; i < DIQ.length; i++) if (Math.abs(x - DIQ[i]) < Math.max(0.045, PIX * 0.6)) g = Math.max(g, cl((T - (0.9 + 0.1 * i)) / 0.55)); return g; }
+function mat(S, x, y, z, K, A, Dq) {
   if (y > S.top) return null;
-  for (let k = 0; k < ATIV.length; k++) if (dentro(ATIV[k], x, y, z)) return ATIV[k].o.mat;
-  if (S.c < 0.45 && T > 0.85) for (let i = 0; i < DIQ.length; i++) {
-    const gd = cl((T - (0.9 + 0.1 * i)) / 0.55);
-    if (gd > 0 && Math.abs(x - DIQ[i]) < Math.max(0.045, PIX * 0.6) && y <= -10 + (S.top + 10) * gd) return M.rd;
-  }
+  for (let k = 0; k < A.length; k++) if (dentro(A[k], x, y, z)) return A[k].o.mat;
+  if (Dq > 0 && S.c < 0.45 && y <= -10 + (S.top + 10) * Dq) return M.rd;
   if (y > S.g) return M.lava;
   if (y < S.mh) return pluma(S, x, y, z) ? M.fonte : M.manto;
   if (S.c > 0.5) return M.oc;
@@ -263,12 +262,12 @@ function geometrias(t) {
 function texturas(t, res) {
   T = t; ativar(t);
   const F = faces;
-  const rl = Math.max(4, Math.round(res * 0.6));                                   // faces de trás e laterais: menor resolução
-  pintar(F.frente.tx.c, L, HV, res, (x) => ({ x, S: estado(x, 0, t), K: contatos(x, 0) }), (c, v) => mat(c.S, c.x, YMAX - v, 0, c.K), F.frente.sombra);
-  pintar(F.fundo.tx.c, L, HV, rl, (x) => ({ x, S: estado(x, ZD, t), K: contatos(x, ZD) }), (c, v) => mat(c.S, c.x, YMAX - v, ZD, c.K), F.fundo.sombra);
-  pintar(F.esq.tx.c, ZD, HV, rl, (z) => ({ z, S: estado(0, z, t), K: contatos(0, z) }), (c, v) => mat(c.S, 0, YMAX - v, c.z, c.K), F.esq.sombra);
-  pintar(F.dir.tx.c, ZD, HV, rl, (z) => ({ z, S: estado(L, z, t), K: contatos(L, z) }), (c, v) => mat(c.S, L, YMAX - v, c.z, c.K), F.dir.sombra);
-  pintar(topoTx.c, L, ZD, res, (x) => ({ x }), (c, v) => { const S = estado(c.x, v, t); return mat(S, c.x, S.top - 0.03, v); }, 1.03);
+  const rl = Math.round(res * 0.4);                                   // faces de trás e laterais: menor resolução
+  pintar(F.frente.tx.c, L, HV, res, (x) => ({ x, S: estado(x, 0, t), K: contatos(x, 0), A: filtrar(x), D: dqCol(x) }), (c, v) => mat(c.S, c.x, YMAX - v, 0, c.K, c.A, c.D), F.frente.sombra);
+  pintar(F.fundo.tx.c, L, HV, rl, (x) => ({ x, S: estado(x, ZD, t), K: contatos(x, ZD), A: filtrar(x), D: dqCol(x) }), (c, v) => mat(c.S, c.x, YMAX - v, ZD, c.K, c.A, c.D), F.fundo.sombra);
+  pintar(F.esq.tx.c, ZD, HV, rl, (z) => ({ z, S: estado(0, z, t), K: contatos(0, z), A: filtrar(0), D: dqCol(0) }), (c, v) => mat(c.S, 0, YMAX - v, c.z, c.K, c.A, c.D), F.esq.sombra);
+  pintar(F.dir.tx.c, ZD, HV, rl, (z) => ({ z, S: estado(L, z, t), K: contatos(L, z), A: filtrar(L), D: dqCol(L) }), (c, v) => mat(c.S, L, YMAX - v, c.z, c.K, c.A, c.D), F.dir.sombra);
+  pintar(topoTx.c, L, ZD, Math.round(res * 0.6), (x) => ({ x, A: filtrar(x), D: dqCol(x) }), (c, v) => { const S = estado(c.x, v, t); return mat(S, c.x, S.top - 0.03, v, null, c.A, c.D); }, 1.03);
   Object.values(F).forEach((f) => (f.tx.t.needsUpdate = true)); topoTx.t.needsUpdate = true;
   // água no nível do mar
   const rw = 12, nx = L * rw, nz = ZD * rw, cw = aguaTx.c.getContext('2d'); cw.clearRect(0, 0, aguaTx.c.width, aguaTx.c.height); cw.fillStyle = 'rgba(191,224,242,0.82)';
