@@ -88,18 +88,27 @@ const VALES = [[4.8, 2.0, 2.4, 2.5, 0.62], [9.0, 5.2, 2.0, 2.6, 0.82], [11.0, 1.
 const MESAS = [[6.9, 4.5, 0.85, 1.0], [7.2, 0.9, 0.7, 0.8], [12.7, 4.2, 0.8, 1.0], [2.3, 4.9, 0.8, 1.0], [10.1, 3.4, 0.6, 0.7]];   // restos do derrame que sobram ao lado das soleiras expostas
 const mesa = (x, z) => { let m = 0; for (const [cx, cz, sx, sz] of MESAS) m = Math.max(m, Math.exp(-(((x - cx) / sx) ** 2) - ((z - cz) / sz) ** 2)); return sm((m - 0.35) / 0.3); };
 const e2 = (x, z) => { let e = 0.34; for (const [cx, cz, sx, sz, a] of VALES) e += a * Math.exp(-(((x - cx) / sx) ** 2) - ((z - cz) / sz) ** 2); return e; };
+const GX = 40, NXg = Math.round(L * GX) + 1, NZg = Math.round(ZD * GX) + 1;            // cache das partes que só dependem de (x, z): o desenho chama estado() centenas de milhares de vezes
+const cTs = new Float32Array(NXg * NZg).fill(NaN), cMM = new Float32Array(NXg * NZg), cG1 = new Float32Array(NXg).fill(NaN), cG2 = new Float32Array(NXg);
 function estado(x, z, t) {
+  const ix = Math.min(NXg - 1, Math.max(0, Math.round(x * GX))), id = ix * NZg + Math.min(NZg - 1, Math.max(0, Math.round(z * GX)));
+  if (cTs[id] !== cTs[id]) {
+    const xm = xSul(x), k = 0.1 + 0.9 * (1 - sm((xm - 14.5) / 2.0));
+    cTs[id] = -k * e2(xm, z) + 0.25 * (1 - k); cMM[id] = Math.max(mesa(xm, z), sm((2.6 - xm) / 1.8));
+  }
+  if (cG1[ix] !== cG1[ix]) { cG1[ix] = gs(x, XR, 3.8); cG2[ix] = gs(x, XR, 5.5); }
   const hw = HW(t), c = cOc(x, hw);
-  const sub = 0.5 * sm(t / 2.5) * gs(x, XR, 3.8), g = (1 - c) * -sub + c * -3.4;           // superfície do terreno ou assoalho oceânico
-  const lv = 0.26 * sm((t - 1.1) / 1.2) * (1 - cl(c * 4)), sr = g + lv;                            // derrames da Serra Geral
-  const xm = xSul(x), k = 0.1 + 0.9 * (1 - sm((xm - 14.5) / 2.0)), Tf0 = (-k * e2(xm, z) + 0.25 * (1 - k)) * (1 - c), Tf = Tf0 + Math.max(0, sr - Tf0) * Math.max(mesa(xm, z), sm((2.6 - xm) / 1.8)) * (1 - c), E = sm((t - 3.3) / 0.7);
+  const sub = 0.5 * sm(t / 2.5) * cG1[ix], g = (1 - c) * -sub + c * -3.4;                  // superfície do terreno ou assoalho oceânico
+  const lv = 0.26 * sm((t - 1.1) / 1.2) * (1 - cl(c * 4)), sr = g + lv;                    // derrames da Serra Geral
+  const Tf0 = cTs[id] * (1 - c), Tf = Tf0 + Math.max(0, sr - Tf0) * cMM[id] * (1 - c), E = sm((t - 3.3) / 0.7);
   const top = sr - E * Math.max(0, sr - Tf);
-  const up = 3.0 * sm((t - 0.6) / 2.4) * gs(x, XR, 5.5), mh = (1 - c) * (-11.8 + up) + c * (-3.4 - 2.2);
+  const up = 3.0 * sm((t - 0.6) / 2.4) * cG2[ix], mh = (1 - c) * (-11.8 + up) + c * (-3.4 - 2.2);
   return { c, g, top, mh, agua: t > 2.2 && top < SEA - 0.03 && Math.abs(x - XR) < hw + 2.6 };
 }
 
 // ------------------------------------------------------------------ corpos magmáticos (Alto-Ti e Baixo-Ti)
-const JAN = { baixo: [0.25, 1.0, 0.3], alto: [1.15, 2.0, 0.3], alto_f: [1.8, 2.1, 0.25] };
+// as câmaras (ini 0,05) se formam junto com a pluma; os corpos do Baixo-Ti só começam depois (0,45)
+const JAN = { baixo: [0.45, 1.0, 0.3], alto: [1.15, 2.0, 0.3], alto_f: [1.8, 2.1, 0.25] };
 const CORPOS = [];
 (function () {
   const grupos = {};
@@ -108,7 +117,7 @@ const CORPOS = [];
     const movel = lista.filter((b) => b.tipo !== 'camara'), n = movel.length; let i = 0;
     lista.forEach((b, idx) => {
       const o = { g, grupo: g === 'baixo' ? 'baixo' : 'alto', mat: g === 'baixo' ? M.baixo : M.alto, tipo: b.tipo, f: b.f };
-      if (b.tipo === 'camara') { o.ini = -2; o.dur = 0.5; } else { const [a, z, dur] = JAN[g]; o.ini = a + (z - a - dur) * (n > 1 ? i / (n - 1) : 0); o.dur = dur; i++; }
+      if (b.tipo === 'camara') { o.ini = 0.05; o.dur = 0.4; } else { const [a, z, dur] = JAN[g]; o.ini = a + (z - a - dur) * (n > 1 ? i / (n - 1) : 0); o.dur = dur; i++; }
       const cz = g === 'baixo' ? 2.4 + 0.25 * Math.sin(idx * 1.9) : 2.4 + 1.3 * Math.sin(idx * 1.9);   // Alto-Ti espalha mais em planta
       if (b.f === 'lente') {
         const [cx, d, hw, ht] = b.a; o.x0 = XS(cx); o.y0 = YS(d); o.a = 1.15 * hw; o.th = ht * 2.63 * 1.6; o.cz = cz; o.b = Math.min(5.4, 1.6 * o.a + 1.8);
@@ -160,7 +169,7 @@ const DIQ = [-4.5, -3.4, -2.3, -1.1, 0, 1.1, 2.3, 3.4, 4.5].map((d) => XR + d);
 // pluma mantélica (hipótese): haste sob o eixo do rifte/oceano e cabeça logo abaixo da litosfera; centrada perto do corte frontal para aparecer na seção
 const PZ = 0.6;
 function pluma(S, x, y, z) {
-  const g = sm(T / 1.2); if (g <= 0) return false;
+  const g = sm(T / 0.9); if (g <= 0) return false;
   const dx = x - XR, dz = z - PZ, r2 = dx * dx + dz * dz, rs = (0.75 + 0.45 * sm((y + 14.5) / 11)) * g;
   if (r2 < rs * rs) return true;
   const dm = S.mh - y, hx = 5.6 * g, hz = 5.6 * g, q = (dx * dx) / (hx * hx) + (dz * dz) / (hz * hz);
@@ -280,7 +289,7 @@ function texturas(t, res) {
   pintar(F.fundo.tx.c, L, HV, rl, (x) => ({ x, S: estado(x, ZD, t), K: contatos(x, ZD), A: filtrar(x), D: dqCol(x) }), (c, v) => mat(c.S, c.x, YMAX - v, ZD, c.K, c.A, c.D), F.fundo.sombra);
   pintar(F.esq.tx.c, ZD, HV, rl, (z) => ({ z, S: estado(0, z, t), K: contatos(0, z), A: filtrar(0), D: dqCol(0) }), (c, v) => mat(c.S, 0, YMAX - v, c.z, c.K, c.A, c.D), F.esq.sombra);
   pintar(F.dir.tx.c, ZD, HV, rl, (z) => ({ z, S: estado(L, z, t), K: contatos(L, z), A: filtrar(L), D: dqCol(L) }), (c, v) => mat(c.S, L, YMAX - v, c.z, c.K, c.A, c.D), F.dir.sombra);
-  pintar(topoTx.c, L, ZD, Math.round(res * 0.6), (x) => ({ x, A: filtrar(x), D: dqCol(x) }), (c, v) => { const S = estado(c.x, v, t); return mat(S, c.x, S.top - 0.03, v, null, c.A, c.D); }, 1.03);
+  pintar(topoTx.c, L, ZD, res, (x) => ({ x, A: filtrar(x), D: dqCol(x) }), (c, v) => { const S = estado(c.x, v, t); return mat(S, c.x, S.top - 0.03, v, null, c.A, c.D); }, 1.03);
   Object.values(F).forEach((f) => (f.tx.t.needsUpdate = true)); topoTx.t.needsUpdate = true;
   // água no nível do mar
   const rw = 12, nx = L * rw, nz = ZD * rw, cw = aguaTx.c.getContext('2d'); cw.clearRect(0, 0, aguaTx.c.width, aguaTx.c.height); cw.fillStyle = 'rgba(191,224,242,0.82)';
@@ -309,7 +318,7 @@ const TXT = {
   pt: {
     titulo: 'Modelo hipotético de colocação', sub: 'Taió · esquemático, sem escala · hipótese de trabalho', animar: 'Animar', pausar: 'Pausar', tempo: 'Tempo relativo', vistas: 'Vista', carregando: 'Montando o bloco…',
     est: [
-      { bt: '1 · Antes do magmatismo', tit: 'Antes do magmatismo (~200 → 135 Ma)', pts: ['América do Sul e África ainda unidas', 'Bacia do Paraná (Itararé ao Teresina) sobre o embasamento', 'Pluma mantélica sobe sob a região (hipótese)', 'Câmaras: a do Alto-Ti mais funda e maior; a do Baixo-Ti mais rasa e menor'], hip: 'Hipótese: pluma, profundidades e volumes esquemáticos.' },
+      { bt: '1 · Antes do magmatismo', tit: 'Antes do magmatismo (~200 → 135 Ma)', pts: ['América do Sul e África ainda unidas', 'Bacia do Paraná (Itararé ao Teresina) sobre o embasamento', 'A pluma mantélica começa a subir sob a região (hipótese)', 'Com a pluma se formam as câmaras: a do Alto-Ti mais funda e maior; a do Baixo-Ti mais rasa e menor'], hip: 'Hipótese: pluma, profundidades e volumes esquemáticos.' },
       { bt: '2 · Baixo-Ti', tit: 'Baixo-Ti: primeiro pulso (~134 Ma)', pts: ['A pluma aquece e estira o continente: começa o rifte', 'Magma sobe por conduto e forma soleiras no Itararé, Rio Bonito e Irati', 'Corpos ficam mais fundos e concentrados perto do conduto; só diques finos chegam ao Irati; derrames cobrem a bacia'], hip: 'Hipótese em aberto: a ordem entre os pulsos não foi observada em campo.' },
       { bt: '3 · Alto-Ti', tit: 'Alto-Ti: segundo pulso (~134 → 130 Ma)', pts: ['O rifte se alarga', 'Alto-Ti vem de câmara mais funda e maior e atravessa as formas do Baixo-Ti', 'Soleiras maiores, que sobem a cotas mais altas e se espalham mais na superfície que as do Baixo-Ti; diques e dedos (fingers) no topo'], hip: 'Hipótese: o corte do Baixo-Ti pelo Alto-Ti não foi observado.' },
       { bt: '4 · Abertura do oceano', tit: 'Abertura do oceano (desde ~130 Ma)', pts: ['O continente se parte sobre a pluma e o Atlântico Sul se abre', 'Crosta oceânica nova no eixo, sobre a pluma; América do Sul e África se afastam', 'Taió fica na margem sul-americana'], hip: 'Esquemático: sem espessuras nem larguras reais.' },
@@ -322,7 +331,7 @@ const TXT = {
   en: {
     titulo: 'Hypothetical emplacement model', sub: 'Taió · schematic, not to scale · working hypothesis', animar: 'Animate', pausar: 'Pause', tempo: 'Relative time', vistas: 'View', carregando: 'Building the block…',
     est: [
-      { bt: '1 · Before the magmatism', tit: 'Before the magmatism (~200 → 135 Ma)', pts: ['South America and Africa still joined', 'Paraná Basin (Itararé to Teresina) on top of the basement', 'A mantle plume rises beneath the region (hypothesis)', 'Chambers: High-Ti deeper and larger; Low-Ti shallower and smaller'], hip: 'Hypothesis: plume, depths and volumes are schematic.' },
+      { bt: '1 · Before the magmatism', tit: 'Before the magmatism (~200 → 135 Ma)', pts: ['South America and Africa still joined', 'Paraná Basin (Itararé to Teresina) on top of the basement', 'A mantle plume starts to rise beneath the region (hypothesis)', 'The chambers form with the plume: High-Ti deeper and larger; Low-Ti shallower and smaller'], hip: 'Hypothesis: plume, depths and volumes are schematic.' },
       { bt: '2 · Low-Ti', tit: 'Low-Ti: first pulse (~134 Ma)', pts: ['The plume heats and stretches the continent: rifting begins', 'Magma rises through a conduit and forms sills in the Itararé, Rio Bonito and Irati', 'Bodies stay deeper and concentrated near the conduit; only thin dikes reach the Irati; lava flows cover the basin'], hip: 'Open hypothesis: the order between pulses was not observed in the field.' },
       { bt: '3 · High-Ti', tit: 'High-Ti: second pulse (~134 → 130 Ma)', pts: ['The rift widens', 'High-Ti comes from a deeper, larger chamber and crosses the Low-Ti bodies', 'Larger sills that rise to higher levels and spread wider at the surface than the Low-Ti ones; dikes and fingers at the top'], hip: 'Hypothesis: the High-Ti cutting the Low-Ti was not observed.' },
       { bt: '4 · Ocean opening', tit: 'Ocean opening (since ~130 Ma)', pts: ['The continent breaks above the plume and the South Atlantic opens', 'New oceanic crust at the axis, above the plume; South America and Africa drift apart', 'Taió stays on the South American margin'], hip: 'Schematic: no real thicknesses or widths.' },
@@ -367,16 +376,17 @@ function posRot(tt) {
   const S = estado(6.75, ZD * 0.3, tt); pino.position.set(6.75, S.top + 0.05, -ZD * 0.3);
   if (rotTaio) rotTaio.position.set(6.75, S.top + 1.9, -ZD * 0.3);
   if (rotAtl) rotAtl.material.opacity = cl((tt - 2.6) / 0.6);
-  if (rotPlu) rotPlu.material.opacity = cl((tt - 0.3) / 0.5);
+  if (rotPlu) rotPlu.material.opacity = cl((tt - 0.05) / 0.4);
 }
 
 function atualizar(res) {
   geometrias(t); texturas(t, res); posRot(t);
-  flechas.baixo.forEach((a) => (a.visible = t > 0.3 && t < 1.2)); flechas.alto.forEach((a) => (a.visible = t > 1.2 && t < 2.3));
+  flechas.baixo.forEach((a) => (a.visible = t > 0.55 && t < 1.2)); flechas.alto.forEach((a) => (a.visible = t > 1.2 && t < 2.3));
   const i = idxDe(t); if (i !== estAtual) { estAtual = i; atualizarInfo(); }
   $('sl').value = Math.round(t * 100);
 }
-function irPara(i) { alvo = i; tocando = false; $('animar').textContent = '▶ ' + TXT[lang()].animar; }
+const TALVO = [0.45, 1, 2, 3, 4];                                   // o estágio 1 mostra a pluma e as câmaras já formadas; em t = 0 só a bacia
+function irPara(i) { alvo = TALVO[i]; tocando = false; $('animar').textContent = '▶ ' + TXT[lang()].animar; }
 $('animar').onclick = () => { if (tocando) { tocando = false; } else { if (t >= 4 - 1e-6) t = 0; alvo = null; tocando = true; ultimo = performance.now(); } $('animar').textContent = (tocando ? '❚❚ ' + TXT[lang()].pausar : '▶ ' + TXT[lang()].animar); };
 $('sl').oninput = (e) => { tocando = false; alvo = null; t = e.target.value / 100; mudou = 'grosso'; clearTimeout(tFino); tFino = setTimeout(() => { mudou = 'fino'; }, 200); };
 
@@ -398,9 +408,9 @@ function laco(now) {
   }
   ctr.update(); renderer.render(scene, camera);
 }
-t = 0; estAtual = 0; ajustar(); montarTextos(); vista('padrao');
+t = TALVO[0]; estAtual = 0; ajustar(); montarTextos(); vista('padrao');
 requestAnimationFrame(() => { atualizar(FINO); $('msg').style.display = 'none'; requestAnimationFrame(laco); });
-window.__col = { atualizar, FINO, GROSSO, get t() { return t; }, set t(v) { t = v; mudou = 'fino'; }, estado, irPara, THREE, scene, camera, ctr };
+window.__col = { atualizar, FINO, GROSSO, get t() { return t; }, set t(v) { t = v; mudou = 'fino'; }, estado, irPara, THREE, scene, camera, ctr, get ativ() { return ATIV; }, mat, filtrar, dqCol, CORPOS };
 </script>
 <!--tps-i18n--><script>
 (function () {
