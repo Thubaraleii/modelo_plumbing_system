@@ -64,10 +64,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 // ------------------------------------------------------------------ constantes do bloco (esquemático, sem escala)
-const L = 30, ZD = 8, YMIN = -14.5, YMAX = 1.3, XR = 19, M2U = 1 / 880;           // x: oeste→leste; y: cima; zm: profundidade para dentro da tela
+const L = 34, ZD = 8, YMIN = -14.5, YMAX = 1.3, XR = 19, M2U = 1 / 880;           // x: oeste→leste; y: cima; zm: profundidade para dentro da tela
 const HV = YMAX - YMIN;
 const DURACAO = 1500, FINO = 40, GROSSO = 40, NEST = 5, PPU = 40, SEA = -1.35;            // SEA: nível do mar (os continentes ficam acima dele)
 const XS = (x) => 1.0 + 1.15 * x, YS = (d) => -d * M2U;
+const KAF = 0.78, xAf = (x) => XR + KAF * (XR - x), xSul = (x) => (x > XR ? XR - (x - XR) / KAF : x);   // conjugado africano: reflexo do lado sul-americano em torno do eixo do rifte (um pouco comprimido)
 const CONT = [0, 380, 1300, 2150, 3100, 4700, 6700].map((m) => m * M2U);        // base das camadas, como no Plumbing System
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const COR = { Teresina: '#F8B6A0', SerraAlta: '#FB8D74', Irati: '#C8625D', Palermo: '#FF7757', RioBonito: '#E3644F', Itarare: '#CDBA96', Emb: '#8E8E88',
@@ -83,13 +84,15 @@ const gs = (x, c, s) => Math.exp(-(((x - c) / s) ** 2));
 // ------------------------------------------------------------------ estado geológico em função do tempo t (0 a 4)
 const HW = (t) => 5.6 * sm((t - 2.2) / 1.4);                                        // meia-largura do oceano
 const cOc = (x, hw) => (hw <= 0 ? 0 : sm(hw / 1.0) * sm((hw - Math.abs(x - XR)) / 2.0 + 0.5));
-const VALES = [[4.8, 2.0, 2.4, 2.5, 0.62], [9.0, 5.2, 2.0, 2.6, 0.82], [11.0, 1.5, 1.4, 2.2, 0.55]];
+const VALES = [[4.8, 2.0, 2.4, 2.5, 0.62], [9.0, 5.2, 2.0, 2.6, 0.82], [11.0, 1.5, 1.4, 2.2, 0.55], [6.06, 2.4, 0.55, 1.1, 1.0], [4.15, 2.4, 0.4, 0.9, 1.05]];   // os dois últimos: vales estreitos e fundos, onde o Baixo-Ti aflora
+const MESAS = [[6.9, 4.5, 0.85, 1.0], [7.2, 0.9, 0.7, 0.8], [12.7, 4.2, 0.8, 1.0], [2.3, 4.9, 0.8, 1.0], [10.1, 3.4, 0.6, 0.7]];   // restos do derrame que sobram ao lado das soleiras expostas
+const mesa = (x, z) => { let m = 0; for (const [cx, cz, sx, sz] of MESAS) m = Math.max(m, Math.exp(-(((x - cx) / sx) ** 2) - ((z - cz) / sz) ** 2)); return sm((m - 0.35) / 0.3); };
 const e2 = (x, z) => { let e = 0.34; for (const [cx, cz, sx, sz, a] of VALES) e += a * Math.exp(-(((x - cx) / sx) ** 2) - ((z - cz) / sz) ** 2); return e; };
 function estado(x, z, t) {
   const hw = HW(t), c = cOc(x, hw);
   const sub = 0.5 * sm(t / 2.5) * gs(x, XR, 3.8), g = (1 - c) * -sub + c * -3.4;           // superfície do terreno ou assoalho oceânico
   const lv = 0.26 * sm((t - 1.1) / 1.2) * (1 - cl(c * 4)), sr = g + lv;                            // derrames da Serra Geral
-  const k = 0.1 + 0.9 * (1 - sm((x - 14.5) / 2.0)), Tf = (-k * e2(x, z) + 0.25 * (1 - k)) * (1 - c), E = sm((t - 3.3) / 0.7);
+  const xm = xSul(x), k = 0.1 + 0.9 * (1 - sm((xm - 14.5) / 2.0)), Tf0 = (-k * e2(xm, z) + 0.25 * (1 - k)) * (1 - c), Tf = Tf0 + Math.max(0, sr - Tf0) * Math.max(mesa(xm, z), sm((2.6 - xm) / 1.8)) * (1 - c), E = sm((t - 3.3) / 0.7);
   const top = sr - E * Math.max(0, sr - Tf);
   const up = 3.0 * sm((t - 0.6) / 2.4) * gs(x, XR, 5.5), mh = (1 - c) * (-11.8 + up) + c * (-3.4 - 2.2);
   return { c, g, top, mh, agua: t > 2.2 && top < SEA - 0.03 && Math.abs(x - XR) < hw + 2.6 };
@@ -119,6 +122,16 @@ const CORPOS = [];
       }
       CORPOS.push(o);
     });
+  });
+  CORPOS.slice().forEach((o) => {                                                  // conjugado africano (hipótese): os mesmos corpos refletidos no outro lado do eixo
+    const q = Object.assign({}, o, { afr: true });
+    if (o.f === 'lente') { q.x0 = xAf(o.x0); q.bb = [q.x0 - o.a, q.x0 + o.a, o.bb[2], o.bb[3], o.bb[4], o.bb[5]]; }
+    else {
+      q.p = o.p.map(([x, y]) => [xAf(x), y]); q.cum = [0]; for (let k = 1; k < q.p.length; k++) q.cum.push(q.cum[k - 1] + Math.hypot(q.p[k][0] - q.p[k - 1][0], q.p[k][1] - q.p[k - 1][1]));
+      q.len = q.cum[q.cum.length - 1]; const xs = q.p.map((r) => r[0]), m = Math.max(o.w0, o.w1);
+      q.bb = [Math.min(...xs) - m, Math.max(...xs) + m, o.bb[2], o.bb[3], o.bb[4], o.bb[5]];
+    }
+    CORPOS.push(q);
   });
 })();
 let ATIV = [], T = 0, PIX = 0.05;
@@ -300,9 +313,9 @@ const TXT = {
       { bt: '2 · Baixo-Ti', tit: 'Baixo-Ti: primeiro pulso (~134 Ma)', pts: ['A pluma aquece e estira o continente: começa o rifte', 'Magma sobe por conduto e forma soleiras no Itararé, Rio Bonito e Irati', 'Corpos ficam mais fundos e concentrados perto do conduto; só diques finos chegam ao Irati; derrames cobrem a bacia'], hip: 'Hipótese em aberto: a ordem entre os pulsos não foi observada em campo.' },
       { bt: '3 · Alto-Ti', tit: 'Alto-Ti: segundo pulso (~134 → 130 Ma)', pts: ['O rifte se alarga', 'Alto-Ti vem de câmara mais funda e maior e atravessa as formas do Baixo-Ti', 'Soleiras maiores, que sobem a cotas mais altas e se espalham mais na superfície que as do Baixo-Ti; diques e dedos (fingers) no topo'], hip: 'Hipótese: o corte do Baixo-Ti pelo Alto-Ti não foi observado.' },
       { bt: '4 · Abertura do oceano', tit: 'Abertura do oceano (desde ~130 Ma)', pts: ['O continente se parte sobre a pluma e o Atlântico Sul se abre', 'Crosta oceânica nova no eixo, sobre a pluma; América do Sul e África se afastam', 'Taió fica na margem sul-americana'], hip: 'Esquemático: sem espessuras nem larguras reais.' },
-      { bt: '5 · Erosão e hoje', tit: 'Erosão e situação atual (hoje)', pts: ['A erosão remove os derrames e a parte alta', 'Soleiras, diques e fingers do Alto-Ti ficam expostos no mapa; o Baixo-Ti, mais fundo, não aflora', 'Oceano largo entre as margens'], hip: 'Os dados de mapa estão nos outros modelos; aqui só o esquema.' }],
+      { bt: '5 · Erosão e hoje', tit: 'Erosão e situação atual (hoje)', pts: ['A erosão remove os derrames e a parte alta', 'Soleiras, diques e fingers do Alto-Ti ficam expostos no mapa; o derrame ainda cobre as bordas oeste e leste e deixa restos ao lado delas; o Baixo-Ti aparece menor e em cota mais baixa, só nos vales fundos', 'Oceano largo entre as margens', 'O conjugado africano (Etendeka) repete o sistema do outro lado (hipótese)'], hip: 'Os dados de mapa estão nos outros modelos; aqui só o esquema.' }],
     chip: ['Esquemático, sem escala · hipótese'], vp: ['Vista padrão', 'Vista de frente (corte)', 'Vista de cima (mapa)'], png: 'Imagem PNG', fig: 'Figura em quatro quadros ↗', legT: 'Legenda',
-    sam: 'América do Sul', afr: 'África', atl: 'Atlântico Sul', plu: 'Pluma mantélica (hipótese)', taio: 'Taió',
+    sam: 'América do Sul', afr: 'África · conjugado', atl: 'Atlântico Sul', plu: 'Pluma mantélica (hipótese)', taio: 'Taió',
     leg: ['Alto-Ti', 'Baixo-Ti', 'Fluxo de magma', 'Diques do rifte', 'Derrames (Serra Geral)*', 'Teresina', 'Serra Alta', 'Irati', 'Palermo', 'Rio Bonito', 'Itararé*', 'Embasamento (crosta)*', 'Manto*', 'Pluma mantélica (hipótese)*', 'Crosta oceânica*', 'Oceano*'],
     nota: '*Cores neutras, só deste esquema.'
   },
@@ -313,9 +326,9 @@ const TXT = {
       { bt: '2 · Low-Ti', tit: 'Low-Ti: first pulse (~134 Ma)', pts: ['The plume heats and stretches the continent: rifting begins', 'Magma rises through a conduit and forms sills in the Itararé, Rio Bonito and Irati', 'Bodies stay deeper and concentrated near the conduit; only thin dikes reach the Irati; lava flows cover the basin'], hip: 'Open hypothesis: the order between pulses was not observed in the field.' },
       { bt: '3 · High-Ti', tit: 'High-Ti: second pulse (~134 → 130 Ma)', pts: ['The rift widens', 'High-Ti comes from a deeper, larger chamber and crosses the Low-Ti bodies', 'Larger sills that rise to higher levels and spread wider at the surface than the Low-Ti ones; dikes and fingers at the top'], hip: 'Hypothesis: the High-Ti cutting the Low-Ti was not observed.' },
       { bt: '4 · Ocean opening', tit: 'Ocean opening (since ~130 Ma)', pts: ['The continent breaks above the plume and the South Atlantic opens', 'New oceanic crust at the axis, above the plume; South America and Africa drift apart', 'Taió stays on the South American margin'], hip: 'Schematic: no real thicknesses or widths.' },
-      { bt: '5 · Erosion and today', tit: 'Erosion and present-day situation (today)', pts: ['Erosion removes the lava flows and the upper part', 'High-Ti sills, dikes and fingers are exposed on the map; the deeper Low-Ti does not crop out', 'Wide ocean between the margins'], hip: 'Map data are in the other models; only the scheme is shown here.' }],
+      { bt: '5 · Erosion and today', tit: 'Erosion and present-day situation (today)', pts: ['Erosion removes the lava flows and the upper part', 'High-Ti sills, dikes and fingers are exposed on the map; the lava still covers the west and east edges and leaves remnants beside them; the Low-Ti shows up smaller and at a lower level, only in the deep valleys', 'Wide ocean between the margins', 'The African conjugate (Etendeka) repeats the system on the other side (hypothesis)'], hip: 'Map data are in the other models; only the scheme is shown here.' }],
     chip: ['Schematic, not to scale · hypothesis'], vp: ['Default view', 'Front view (section)', 'Top view (map)'], png: 'PNG image', fig: 'Four-panel figure ↗', legT: 'Legend',
-    sam: 'South America', afr: 'Africa', atl: 'South Atlantic', plu: 'Mantle plume (hypothesis)', taio: 'Taió',
+    sam: 'South America', afr: 'Africa · conjugate', atl: 'South Atlantic', plu: 'Mantle plume (hypothesis)', taio: 'Taió',
     leg: ['High-Ti', 'Low-Ti', 'Magma flow', 'Rift dikes', 'Lava flows (Serra Geral)*', 'Teresina', 'Serra Alta', 'Irati', 'Palermo', 'Rio Bonito', 'Itararé*', 'Basement (crust)*', 'Mantle*', 'Mantle plume (hypothesis)*', 'Oceanic crust*', 'Ocean*'],
     nota: '*Neutral colours, only for this scheme.'
   }
@@ -343,7 +356,7 @@ function montarTextos() {
   // rótulos 3D
   [rotTaio, rotSul, rotAfr, rotAtl, rotPlu].forEach((r) => r && scene.remove(r));
   rotTaio = rotulo(X.taio, 1.0); rotSul = rotulo(X.sam, 1.1, '#9FB1C2'); rotAfr = rotulo(X.afr, 1.1, '#9FB1C2'); rotAtl = rotulo(X.atl, 1.1, '#8fd3f4'); rotPlu = rotulo(X.plu, 0.9, '#ff9a80');
-  rotSul.position.set(6, 3.4, -ZD / 2); rotAfr.position.set(27.5, 3.4, -ZD / 2); rotAtl.position.set(XR, 3.4, -ZD / 2); rotPlu.position.set(XR + 7.5, YMIN + 1.3, 0.8); scene.add(rotTaio, rotSul, rotAfr, rotAtl, rotPlu); posRot(t);
+  rotSul.position.set(6, 3.4, -ZD / 2); rotAfr.position.set(29.6, 3.4, -ZD / 2); rotAtl.position.set(XR, 3.4, -ZD / 2); rotPlu.position.set(XR + 7.5, YMIN + 1.3, 0.8); scene.add(rotTaio, rotSul, rotAfr, rotAtl, rotPlu); posRot(t);
 }
 function atualizarInfo() {
   const X = TXT[lang()], i = Math.max(0, estAtual), e = X.est[i];
